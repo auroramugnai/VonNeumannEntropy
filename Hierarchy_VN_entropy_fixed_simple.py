@@ -507,8 +507,8 @@ if __name__ == "__main__":
     #         H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
     #         # Append on file
     #         with open(filename, "a") as f:
-    #                 f.write(f"{pM}\t{H}\n")
+    #                 f.write(f"{m1}\t{H}\n")
     #     except Exception as e:
-    #         print(f"Error during execution with pM={pM}: {e}")
+    #         print(f"Error during execution with m1={m1}: {e}")
     #         continue
 
