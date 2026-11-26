@@ -460,154 +460,55 @@ def compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=1, 
 
     return entropy
 
-'''
-if __name__ == "__main__":
-
-    # Problem setup
-    dim = 2  # Hilbert space dimension
-    n_out = 2
-
-    # Define |0> and |1>
-    basis = [qt.basis(dim, i) for i in range(dim)]
-
-    # Define the parameter
-    pM = 0.75 # You can set this to any value between 0 and 1
-    pS = 0.8
-
-    # Define |+> state and projector
-    plus = sum(basis).unit()              # |+> = (|0>+|1>+...)/sqrt(dim)
-    proj_plus = plus * plus.dag()
-    id_qt = qt.qeye(dim)
-
-    rhoS = pS * proj_plus + (1 - pS) * id_qt / dim
-
-    # Measurement M0, M1 (generalisation of |0><0| + noise)
-    measS_fix = generate_noisy_projective_POVM(dim, pM)
-    print(measS_fix)
-
-    H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
-    print("Conditional von Neumann entropy H(A|E) is lower bounded by:", H)
-
 
 if __name__ == "__main__":
+    ###############################
+    ####  unbiased qubit state  ###
+    ###############################
 
-    # Problem setup
     dim = 2  # Hilbert space dimension
-    n_out = 2
 
-    # Define |0> and |1>
-    basis = [qt.basis(dim, i) for i in range(dim)]
+    basis = [qt.basis(dim, i) for i in range(dim)] # Define |0> and |1>
+    plus = sum(basis).unit() # |+> = (|0>+|1>+...)/sqrt(dim)
+    rhoS = plus * plus.dag()
 
-    # Define the parameter
-    m1 = 0.75 # You can set this to any value between 0 and 1
-    m2 = 1-m1
-    pS = 1.0
-
-    # Define |+> state and projector
-    plus = sum(basis).unit()              # |+> = (|0>+|1>+...)/sqrt(dim)
-    proj_plus = plus * plus.dag()
-    id_qt = qt.qeye(dim)
-
-    rhoS = pS * proj_plus + (1 - pS) * id_qt / dim
-
-    # Measurement M0, M1 (generalisation of |0><0| + noise)
-    measS_fix = generate_two_outcome_POVM(m1, m2, dim)
-    print(measS_fix)
-
-    H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
-    print("Conditional von Neumann entropy H(A|E) is lower bounded by:", H)
-'''
-
-'''
-if __name__ == "__main__":
-
-    # Problem setup
-    dim = 2  # Hilbert space dimension
-    n_out = 2
-
-    # Define |0> and |1>
-    basis = [qt.basis(dim, i) for i in range(dim)]
-    pS = 1.0
-
-    # Define |+> state and projector
-    plus = sum(basis).unit()              # |+> = (|0>+|1>+...)/sqrt(dim)
-    proj_plus = plus * plus.dag()
-    id_qt = qt.qeye(dim)
-
-    rhoS = pS * proj_plus + (1 - pS) * id_qt / dim
-
-    # Scegli i valori di m1 che vuoi testare (es. 21 valori da 0.0 a 1.0)
-    # Puoi regolarli modificando gli argomenti di np.linspace(start, stop, num_valori)
-    m1_values = np.array([0.05, 0.15, 0.25, 0.35, 0.41, 0.42, 0.43, 0.44, 0.46, 0.47, 0.48, 0.49, 0.51, 0.52, 0.53, 0.54, 0.56, 0.57, 0.58, 0.59, 0.65, 0.70, 0.85, 0.95])
-    # Nome del file di output
-    output_filename = "risultati_m1_bound.txt"
-
-    # Apriamo il file in scrittura ('w')
-    with open(output_filename, "w") as f:
-        # Scriviamo un'intestazione per chiarezza
-        f.write("m1\tlower_bound_H\n")
-
-        for m1 in m1_values:
-            m2 = 1.0 - m1
-            
-            print(f"Calcolo in corso per m1 = {m1:.4f} (m2 = {m2:.4f})...")
-            
-            # Measurement M0, M1
-            measS_fix = generate_two_outcome_POVM(m1, m2, dim)
-            
-            # Calcolo dell'entropia
-            H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
-            
-            # Scriviamo riga per riga sul file (separate da tabulazione)
-            f.write(f"{m1}\t{H}\n")
-            
-            # Forza la scrittura immediata su disco (evita perdite in caso di interruzioni)
-            f.flush()
-
-    print(f"\nFatto! Tutti i risultati sono stati salvati correttamente in '{output_filename}'.")
-'''
-
-if __name__ == "__main__":
-
-    # Problem setup
-    dim = 2  # Hilbert space dimension
-    n_out = 2
-
-    # Define |0> and |1>
-    basis = [qt.basis(dim, i) for i in range(dim)]
-    pS = 1.0
-
-    # Define |+> state and projector
-    plus = sum(basis).unit()              # |+> = (|0>+|1>+...)/sqrt(dim)
-    proj_plus = plus * plus.dag()
-    id_qt = qt.qeye(dim)
-
-    rhoS = pS * proj_plus + (1 - pS) * id_qt / dim
-
-    # Array di valori di pM da testare
-    pM_values = np.array([0.05, 0.1, 0.15, 0.2, 0.3, 0.35, 0.4, 0.45, 0.55, 0.6, 0.65, 0.70, 0.8, 0.85, 0.95])
+    # In case you want a noisy state:
+    # pS = 0.5
+    # rhoS = pS * proj_plus + (1 - pS) * id_qt / dim
     
-    filename = "risultati_pM.txt"
-
-    print("=== Avvio simulazione notturna con salvataggio incrementale ===")
-    
-    for i, pM in enumerate(pM_values):
-        print(f"\n[{i+1}/{len(pM_values)}] Test in corso con pM = {pM:.4f}")
-        
+    ################################################################################
+    ####  Two outcome NOISY qubit measurement: generalisation of |0><0| + noise  ###
+    ################################################################################
+    filename = "result_noisy_measurement.txt"
+    n_out = 2
+    pM_values = np.array([0.1])
+    for pM in pM_values:
+        print(f"\n=== Test pM = {pM:.4f} ===")
         try:
-            # Measurement M0, M1 (generalisation of |0><0| + noise)
             measS_fix = generate_noisy_projective_POVM(dim, pM)
-
             H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
-            print(f"-> H(A|E) lower bound: {H}")
-
-            # Salvataggio immediato su file (append) dopo ogni singolo calcolo
+            # Append on file
             with open(filename, "a") as f:
                 f.write(f"{pM}\t{H}\n")
-            print(f"-> Salvato su {filename}")
-            
         except Exception as e:
-            print(f"Errore durante l'esecuzione con pM={pM}: {e}")
+            print(f"Error during execution with pM={pM}: {e}")
             continue
 
-    print("\n=== Simulazione completata con successo! ===")
+    ################################################################################
+    ####  Two outcome qubit measurement: generic (m1, m2) with m1 + m2 = 1       ###
+    ################################################################################
+    # filename = "result_two_outcome_measurement.txt"
+    # n_out = 2
+    # m1_values = np.array([0.1, 0.2])
+    # for m1 in m1_values:
+    #     m2 = 1.0 - m1
+    #     try:
+    #         measS_fix = generate_two_outcome_POVM(m1, m2, dim)
+    #         H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
+    #         # Append on file
+    #         with open(filename, "a") as f:
+    #                 f.write(f"{pM}\t{H}\n")
+    #     except Exception as e:
+    #         print(f"Error during execution with pM={pM}: {e}")
+    #         continue
+
