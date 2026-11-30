@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import math
+import os
 
 # Define the state von neumann entropy expression for rho = (1-epsilon)|psi><psi| + epsilon/d * I_d
 def requested_expression(epsilon, d):
@@ -31,9 +32,22 @@ epsilon_vals_1 = np.array([1.0, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55
 epsilon_vals = np.linspace(0, 1, 100)
 
 plt.figure(figsize=(8.5, 5.5), dpi=100)
-plt.plot(epsilon_vals, [requested_expression(eps, d) for eps in epsilon_vals], color='blue', lw=1.5, label=r'State: $\log_2(d) - S(\rho_\psi)$')
-plt.plot(epsilon_vals, [von_neumann_entropy_upper_bound(eps, d) for eps in epsilon_vals], color='red', lw=1.5, label=r'Measurement UB: $H_2(P_{guess}^*(\mathcal{M}_d))+(1-P_{guess}^*(\mathcal{M}_d))\log_2(d-1)$')
-plt.plot(epsilon_vals_1, von_neumann_entropy_lower_bound, marker='.', color='green', lw=1.5, label=r'Measurement numerical LB')
+plt.plot(epsilon_vals, [requested_expression(eps, d) for eps in epsilon_vals], color='blue', marker='.',
+         lw=1.5, label=r'State: $\log_2(d) - S(\rho_\psi)$')
+plt.plot(epsilon_vals, [von_neumann_entropy_upper_bound(eps, d) for eps in epsilon_vals], color='red',  marker='.',
+         lw=1.5, label=r'Measurement UB: $H_2(P_{guess}^*(\mathcal{M}_d))+(1-P_{guess}^*(\mathcal{M}_d))\log_2(d-1)$')
+plt.plot(epsilon_vals_1, von_neumann_entropy_lower_bound, marker='.', color='green', 
+         lw=1.5, label=r'Measurement numerical LB')
+
+# Random pure states (from Hierarchy_VN_entropy_fixed_simple.py)
+# Columns: k, pM, bloch_x, bloch_y, bloch_z, H, seed
+data_random = np.loadtxt(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                      "result_random_state_noisy_measurement_pM0.4_merged.txt"), ndmin=2)
+pM_rand, bloch_z_rand, H_rand = data_random[:, 1], data_random[:, 4], data_random[:, 5]
+eps_rand = 1 - pM_rand   # x axis is the noise epsilon = 1 - pM
+sc = plt.scatter(eps_rand, H_rand, c=np.abs(bloch_z_rand), cmap='viridis', vmin=0, vmax=1,
+                 marker='x', s=40, zorder=3, label=r'Measurement numerical LB, random pure states')
+plt.colorbar(sc, label=r'$|z|$ (Bloch vector of the random state)')
 plt.xlabel(r'$\epsilon$')
 plt.ylabel(r'Entropies')
 plt.title(f'Noisy quantum measurement (d={d})')

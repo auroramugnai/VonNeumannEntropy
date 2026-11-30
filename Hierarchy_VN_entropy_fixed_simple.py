@@ -3,6 +3,7 @@ import sympy as sp
 import qutip as qt
 from mosek.fusion import Model, Domain, Expr, ObjectiveSense
 import sys
+import os
 import chaospy
 
 from utils_VN import *
@@ -312,6 +313,14 @@ def random_real_pure_state(dim):
     return rho
 
 
+def random_pure_state(dim, rng):
+    """Haar-random pure state |psi><psi| (normalised complex Gaussian vector)."""
+    psi_vec = rng.normal(size=dim) + 1j * rng.normal(size=dim)
+    psi_vec /= np.linalg.norm(psi_vec)
+    psi = qt.Qobj(psi_vec.reshape((dim, 1)))
+    return psi * psi.dag()
+
+
 def generate_quadrature(m):
     """
     Generates the Gauss-Radau quadrature nodes t and weights w on [0,1] with the
@@ -466,11 +475,11 @@ if __name__ == "__main__":
     ####  unbiased qubit state  ###
     ###############################
 
-    dim = 2  # Hilbert space dimension
+    # dim = 2  # Hilbert space dimension
 
-    basis = [qt.basis(dim, i) for i in range(dim)] # Define |0> and |1>
-    plus = sum(basis).unit() # |+> = (|0>+|1>+...)/sqrt(dim)
-    rhoS = plus * plus.dag()
+    # basis = [qt.basis(dim, i) for i in range(dim)] # Define |0> and |1>
+    # plus = sum(basis).unit() # |+> = (|0>+|1>+...)/sqrt(dim)
+    # rhoS = plus * plus.dag()
 
     # In case you want a noisy state:
     # pS = 0.5
@@ -479,20 +488,43 @@ if __name__ == "__main__":
     ################################################################################
     ####  Two outcome NOISY qubit measurement: generalisation of |0><0| + noise  ###
     ################################################################################
-    filename = "result_noisy_measurement.txt"
-    n_out = 2
-    pM_values = np.array([0.1])
-    for pM in pM_values:
-        print(f"\n=== Test pM = {pM:.4f} ===")
-        try:
-            measS_fix = generate_noisy_projective_POVM(dim, pM)
-            H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
-            # Append on file
-            with open(filename, "a") as f:
-                f.write(f"{pM}\t{H}\n")
-        except Exception as e:
-            print(f"Error during execution with pM={pM}: {e}")
-            continue
+    # filename = "result_noisy_measurement.txt"
+    # n_out = 2
+    # pM_values = np.array([0.4])
+    # for pM in pM_values:
+    #     print(f"\n=== Test pM = {pM:.4f} ===")
+    #     try:
+    #         measS_fix = generate_noisy_projective_POVM(dim, pM)
+    #         H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
+    #         # Append on file
+    #         with open(filename, "a") as f:
+    #             f.write(f"{pM}\t{H}\n")
+    #     except Exception as e:
+    #         print(f"Error during execution with pM={pM}: {e}")
+    #         continue
+
+    ################################################################################
+    ####  Random pure qubit states + NOISY measurement with fixed pM             ###
+    ################################################################################
+    # filename = "result_random_state_noisy_measurement.txt"
+    # n_out = 2
+    # pM = 0.4
+    # n_states = 10
+    # rng = np.random.default_rng(seed=1234)   # fixed seed: reproducible states
+    # measS_fix = generate_noisy_projective_POVM(dim, pM)
+    # for k in range(n_states):
+    #     rhoS = random_pure_state(dim, rng)
+    #     # Bloch vector of the state, saved to identify it
+    #     bloch = [qt.expect(op, rhoS) for op in (qt.sigmax(), qt.sigmay(), qt.sigmaz())]
+    #     print(f"\n=== State {k}: Bloch vector = ({bloch[0]:.4f}, {bloch[1]:.4f}, {bloch[2]:.4f}), pM = {pM} ===")
+    #     try:
+    #         H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
+    #         # Append on file: index, pM, Bloch vector (x, y, z), lower bound
+    #         with open(filename, "a") as f:
+    #             f.write(f"{k}\t{pM}\t{bloch[0]}\t{bloch[1]}\t{bloch[2]}\t{H}\n")
+    #     except Exception as e:
+    #         print(f"Error during execution with state {k}: {e}")
+    #         continue
 
     ################################################################################
     ####  Two outcome qubit measurement: generic (m1, m2) with m1 + m2 = 1       ###
@@ -512,3 +544,36 @@ if __name__ == "__main__":
     #         print(f"Error during execution with m1={m1}: {e}")
     #         continue
 
+    ################################################################################
+    ####  Random pure qubit states + NOISY measurement with fixed pM             ###
+    ################################################################################
+    dim=2
+    n_out = 2
+    pM = 0.4
+    n_states = 10
+    seed = 3011
+    # One file per pM collecting all seeds; the last column records the seed of each row
+    filename = f"result_random_state_noisy_measurement_pM{pM}_merged.txt"
+    k_offset = 0   # k is a running index over the whole file
+    if os.path.exists(filename):
+        existing = np.loadtxt(filename, ndmin=2)
+        if existing.size:
+            if seed in existing[:, 6].astype(int):
+                sys.exit(f"Seed {seed} is already in '{filename}': change the seed.")
+            k_offset = int(existing[:, 0].max()) + 1
+    rng = np.random.default_rng(seed=seed)   # fixed seed: reproducible states
+    measS_fix = generate_noisy_projective_POVM(dim, pM)
+    for k in range(n_states):
+        rhoS = random_pure_state(dim, rng)
+        # Bloch vector of the state, saved to identify it
+        bloch = [qt.expect(op, rhoS) for op in (qt.sigmax(), qt.sigmay(), qt.sigmaz())]
+        print(f"\n=== State {k}: Bloch vector = ({bloch[0]:.4f}, {bloch[1]:.4f}, {bloch[2]:.4f}), pM = {pM} ===")
+        try:
+            H = compute_VN_entropy_lower_bound(dim, n_out, rhoS, measS_fix, m=4, Z_level=3, Z_bound='trace')
+            # Append on file: index, pM, Bloch vector (x, y, z), lower bound, seed
+            with open(filename, "a") as f:
+                f.write(f"{k_offset + k}\t{pM}\t{bloch[0]}\t{bloch[1]}\t{bloch[2]}\t{H}\t{seed}\n")
+        except Exception as e:
+            print(f"Error during execution with state {k}: {e}")
+            continue
+    
