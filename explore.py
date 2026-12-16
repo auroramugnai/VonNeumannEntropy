@@ -13,7 +13,8 @@ Extra tests built on ssa_gap_mosek.py (put both files in the same folder).
   python explore.py measdec --s 0.6 0.8 1                    lower bound on pC with Eve decomposing only the
                                                              measurement (exact pC = pQ for s = 1)
   python explore.py seesaw  --s 0.6 0.7 0.8 --iters 10       lower bound on pQ optimising also the measurement
-                                                             of S and ancilla (seesaw, starting from the EJM)
+                                                             of S and ancilla (seesaw, starting from the EJM);
+                                                             --lam sets the weight of the EJM block at the start
 """
 import argparse
 import numpy as np
@@ -210,11 +211,11 @@ def build_step_meas(rho_SA, gam, M, Pi_old, eps=0.1):
     b.P = P
     return b
 
-def seesaw(rho, iters=10, theta=0.0, verbose=True):
+def seesaw(rho, iters=10, theta=0.0, verbose=True, lam=0.5):
     """lower bound on pQ: alternate optimisation over (rho_SA, gamma_x) and over the POVM {Pi^x}.
     Every value is the guessing probability of an explicit quantum strategy; the best one is checked
     independently at the end. If a step fails numerically, the seesaw stops and keeps the best strategy."""
-    Pi, sigma, M = start_implementation(rho, theta)
+    Pi, sigma, M = start_implementation(rho, theta, lam)
     best, best_strategy, fails = 0, None, 0
     for it in range(iters):
         b = None
@@ -285,6 +286,7 @@ if __name__ == '__main__':
     ap.add_argument('--detail', type=float, nargs='*', default=[])
     ap.add_argument('--iters', type=int, default=10)
     ap.add_argument('--theta', type=float, default=0.0)
+    ap.add_argument('--lam', type=float, default=0.5)
     a = ap.parse_args()
 
     if a.mode == 'sphere':
@@ -351,7 +353,7 @@ if __name__ == '__main__':
         for s in a.s:
             rho = S.state(s, [0, 0, 1])
             print(f's = {s}: EJM value {SOLVE(S.build_pQ(rho, a.theta), "primal"):.6f}')
-            best = seesaw(rho, a.iters, a.theta)
+            best = seesaw(rho, a.iters, a.theta, lam=a.lam)
             u = SOLVE(S.build_pC(rho, eta), 'dual')
             print(f's = {s}: pQ >= {best:.6f}   pC <= {u:.6f}   gap {best - u:+.6f}  '
                   f'{"certified" if best > u + 1e-6 else ""}', flush=True)
