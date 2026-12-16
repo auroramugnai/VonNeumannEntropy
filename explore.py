@@ -13,8 +13,7 @@ Extra tests built on ssa_gap_mosek.py (put both files in the same folder).
   python explore.py measdec --s 0.6 0.8 1                    lower bound on pC with Eve decomposing only the
                                                              measurement (exact pC = pQ for s = 1)
   python explore.py seesaw  --s 0.6 0.7 0.8 --iters 10       lower bound on pQ optimising also the measurement
-                                                             of S and ancilla (seesaw, starting from the EJM);
-                                                             --lam sets the weight of the EJM block at the start
+                                                             of S and ancilla (seesaw, starting from the EJM)
 """
 import argparse
 import numpy as np
@@ -184,7 +183,10 @@ def build_step_state(rho, Pi, M, sigma, fix_sigma=False):
     b.add_eq([(g, ptr_A) for g in G], rho)
     if fix_sigma:
         b.add_eq([(g, ptr_S) for g in G], sigma)
-    for x in range(4):
+    # calibration and statistics only for x = 1, 2, 3: for the last outcome they follow from sum_x Pi^x = 1 and
+    # Tr rho_SA = 1. Imposing them too makes the system inconsistent when sum_x Pi^x = 1 holds only up to the
+    # accuracy of the previous step, and the solver then reports the problem as infeasible.
+    for x in range(3):
         if not fix_sigma:
             b.add_eq([(g, (lambda P: (lambda X: ptr_A(P @ np.kron(I2, ptr_S(X)))))(Pi[x])) for g in G], M[x])
         b.add_eq([(g, tr_with(Pi[x])) for g in G], np.real(np.trace(M[x] @ rho)))
@@ -201,7 +203,8 @@ def build_step_meas(rho_SA, gam, M, Pi_old, eps=0.1):
     sigma = ptr_S(rho_SA); rho = ptr_A(rho_SA)
     b = Builder(); P = [b.var(n) for _ in range(4)]
     b.add_eq([(p, lambda X: X) for p in P], np.eye(n))
-    for x in range(4):
+    # last outcome: calibration and statistics follow from sum_x Pi^x = 1 (see build_step_state)
+    for x in range(3):
         b.add_eq([(P[x], lambda X: ptr_A(X @ np.kron(I2, sigma)))], M[x])
         b.add_eq([(P[x], tr_with(rho_SA))], np.real(np.trace(M[x] @ rho)))
     for p in P:
@@ -211,11 +214,11 @@ def build_step_meas(rho_SA, gam, M, Pi_old, eps=0.1):
     b.P = P
     return b
 
-def seesaw(rho, iters=10, theta=0.0, verbose=True, lam=0.5):
+def seesaw(rho, iters=10, theta=0.0, verbose=True):
     """lower bound on pQ: alternate optimisation over (rho_SA, gamma_x) and over the POVM {Pi^x}.
     Every value is the guessing probability of an explicit quantum strategy; the best one is checked
     independently at the end. If a step fails numerically, the seesaw stops and keeps the best strategy."""
-    Pi, sigma, M = start_implementation(rho, theta, lam)
+    Pi, sigma, M = start_implementation(rho, theta)
     best, best_strategy, fails = 0, None, 0
     for it in range(iters):
         b = None
@@ -286,7 +289,6 @@ if __name__ == '__main__':
     ap.add_argument('--detail', type=float, nargs='*', default=[])
     ap.add_argument('--iters', type=int, default=10)
     ap.add_argument('--theta', type=float, default=0.0)
-    ap.add_argument('--lam', type=float, default=0.5)
     a = ap.parse_args()
 
     if a.mode == 'sphere':
@@ -353,7 +355,7 @@ if __name__ == '__main__':
         for s in a.s:
             rho = S.state(s, [0, 0, 1])
             print(f's = {s}: EJM value {SOLVE(S.build_pQ(rho, a.theta), "primal"):.6f}')
-            best = seesaw(rho, a.iters, a.theta, lam=a.lam)
+            best = seesaw(rho, a.iters, a.theta)
             u = SOLVE(S.build_pC(rho, eta), 'dual')
             print(f's = {s}: pQ >= {best:.6f}   pC <= {u:.6f}   gap {best - u:+.6f}  '
                   f'{"certified" if best > u + 1e-6 else ""}', flush=True)
