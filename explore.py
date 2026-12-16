@@ -215,7 +215,7 @@ def seesaw(rho, iters=10, theta=0.0, verbose=True):
     Every value is the guessing probability of an explicit quantum strategy; the best one is checked
     independently at the end. If a step fails numerically, the seesaw stops and keeps the best strategy."""
     Pi, sigma, M = start_implementation(rho, theta)
-    best, best_strategy = 0, None
+    best, best_strategy, fails = 0, None, 0
     for it in range(iters):
         b = None
         for fix in (False, True):            # calibration with free ancilla state; if it fails, fixed state
@@ -235,9 +235,17 @@ def seesaw(rho, iters=10, theta=0.0, verbose=True):
             b = build_step_meas(rho_SA, gam, M, Pi)
             val_b, v = SOLVE(b, 'primal', return_v=True)
         except Exception as e:
+            # move the measurement towards the interior: (1 - eps) Pi + eps M (x) 1 still implements M^x
+            # for any ancilla state and keeps the statistics, so the strategy stays feasible
+            fails += 1
             if verbose:
-                print(f'   iteration {it + 1}: measurement step failed: {str(e)[:80]}', flush=True)
-            break
+                print(f'   iteration {it + 1}: measurement step failed ({str(e)[:60]}); '
+                      f'mixing the measurement with M (x) 1 and continuing', flush=True)
+            if fails > 3:
+                break
+            Pi = [(1 - 0.05) * P + 0.05 * np.kron(M[x], np.eye(DA)) for x, P in enumerate(Pi)]
+            continue
+        fails = 0
         Pi = [b.herm(p, v) for p in b.P]
         if val_b > best:
             best, best_strategy = val_b, (Pi, gam)
