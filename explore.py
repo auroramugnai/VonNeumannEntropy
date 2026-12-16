@@ -90,6 +90,33 @@ def detail_T(eta):
         rk = [int((np.linalg.eigvalsh(T) > 1e-6).sum()) for T in Ts]
         rkg = [int((np.linalg.eigvalsh(ptB(T)) > 1e-6).sum()) for T in Ts]
         print(f'  {g + 1}  {w:6.4f}  {bl:8.4f}       {np.round(trs, 4)}   {rk}   {rkg}')
+    classical_from_T(b, v, I2 / 2, S.tetra(eta))
+
+
+def classical_from_T(b, v, rho, M):
+    """If every rho_g is pure, read off the classical strategy (state phi_g, POVM N_g^x = (Tr_S T_gx)^T / w_g,
+    guess g) and check it against the constraints of the classical model. If it is valid, the value of the
+    relaxation is attained by a classical strategy, i.e. it equals pC."""
+    w, phi, N = [], [], []
+    for g in range(4):
+        rg = b.herm(b.R[g], v); wg = np.real(np.trace(rg))
+        if wg < 1e-9:
+            continue
+        ev, U = np.linalg.eigh(rg / wg)
+        if ev[0] > 1e-4:
+            print('  rho_g not pure: no classical strategy can be read off directly')
+            return
+        w.append(wg); phi.append(U[:, -1])
+        N.append([trA(b.herm(b.T[g][x], v)).T / wg for x in range(4)])
+    G = range(len(w))
+    viol = [np.abs(sum(w[g] * np.outer(phi[g], phi[g].conj()) for g in G) - rho).max()]
+    viol += [np.abs(sum(N[g]) - I2).max() for g in G]
+    viol += [np.abs(sum(w[g] * N[g][x] for g in G) - M[x]).max() for x in range(4)]
+    viol += [abs(sum(w[g] * phi[g].conj() @ N[g][x] @ phi[g] for g in G) - np.trace(M[x] @ rho)) for x in range(4)]
+    mineig = min(np.linalg.eigvalsh((n + n.conj().T) / 2).min() for g in G for n in N[g])
+    p = np.real(sum(w[g] * phi[g].conj() @ N[g][g] @ phi[g] for g in G))
+    print(f'  classical strategy read off from T: guessing probability {p:.6f}, '
+          f'max violation {max(viol):.1e}, min eigenvalue of N {mineig:.1e}')
 
 
 # ---------------------------------------------------------------- check 3a: Eve decomposes only the measurement
@@ -147,14 +174,18 @@ def start_implementation(rho, theta, lam=0.5):
     sigma /= np.trace(sigma)
     return Pi, sigma, M
 
-def build_step_state(rho, Pi, M, sigma):
+def build_step_state(rho, Pi, M, sigma, fix_sigma=False):
     """given the POVM {Pi^x} on S (x) A: optimise gamma_x >= 0, rho_SA = sum_x gamma_x, with
-    Tr_A rho_SA = rho_S, calibration Tr_A[Pi^x (1 (x) Tr_S rho_SA)] = M^x (ancilla state free) and statistics"""
+    Tr_A rho_SA = rho_S, the statistics, and either the calibration Tr_A[Pi^x (1 (x) Tr_S rho_SA)] = M^x
+    (ancilla state free) or, with fix_sigma=True, Tr_S rho_SA = sigma (sigma already calibrated for Pi)"""
     n = 2 * DA
     b = Builder(); G = [b.var(n) for _ in range(4)]
     b.add_eq([(g, ptr_A) for g in G], rho)
+    if fix_sigma:
+        b.add_eq([(g, ptr_S) for g in G], sigma)
     for x in range(4):
-        b.add_eq([(g, (lambda P: (lambda X: ptr_A(P @ np.kron(I2, ptr_S(X)))))(Pi[x])) for g in G], M[x])
+        if not fix_sigma:
+            b.add_eq([(g, (lambda P: (lambda X: ptr_A(P @ np.kron(I2, ptr_S(X)))))(Pi[x])) for g in G], M[x])
         b.add_eq([(g, tr_with(Pi[x])) for g in G], np.real(np.trace(M[x] @ rho)))
     for g in G:
         b.add_lmi(g)
@@ -181,25 +212,45 @@ def build_step_meas(rho_SA, gam, M, Pi_old, eps=0.1):
 
 def seesaw(rho, iters=10, theta=0.0, verbose=True):
     """lower bound on pQ: alternate optimisation over (rho_SA, gamma_x) and over the POVM {Pi^x}.
-    Every value printed is the guessing probability of an explicit quantum strategy."""
+    Every value is the guessing probability of an explicit quantum strategy; the best one is checked
+    independently at the end. If a step fails numerically, the seesaw stops and keeps the best strategy."""
     Pi, sigma, M = start_implementation(rho, theta)
-    best = 0
+    best, best_strategy = 0, None
     for it in range(iters):
-        b = build_step_state(rho, Pi, M, sigma)
-        val_a, v = SOLVE(b, 'primal', return_v=True)
+        b = None
+        for fix in (False, True):            # calibration with free ancilla state; if it fails, fixed state
+            try:
+                b = build_step_state(rho, Pi, M, sigma, fix_sigma=fix)
+                val_a, v = SOLVE(b, 'primal', return_v=True)
+                break
+            except Exception as e:
+                if verbose:
+                    print(f'   iteration {it + 1}: state step failed ({"fixed" if fix else "free"} ancilla state): '
+                          f'{str(e)[:80]}', flush=True)
+                b = None
+        if b is None:
+            break
         gam = [b.herm(g, v) for g in b.G]; rho_SA = sum(gam); sigma = ptr_S(rho_SA)
-        b = build_step_meas(rho_SA, gam, M, Pi)
-        val_b, v = SOLVE(b, 'primal', return_v=True)
+        try:
+            b = build_step_meas(rho_SA, gam, M, Pi)
+            val_b, v = SOLVE(b, 'primal', return_v=True)
+        except Exception as e:
+            if verbose:
+                print(f'   iteration {it + 1}: measurement step failed: {str(e)[:80]}', flush=True)
+            break
         Pi = [b.herm(p, v) for p in b.P]
-        best = max(best, val_a, val_b)
+        if val_b > best:
+            best, best_strategy = val_b, (Pi, gam)
         if verbose:
             print(f'   iteration {it + 1}: {val_a:.6f} -> {val_b:.6f}', flush=True)
-    if verbose:
-        check_strategy(rho, M, Pi, gam)
-    return best
+    if best_strategy is None:
+        return 0.0
+    p = check_strategy(rho, M, *best_strategy, verbose=verbose)
+    return p
 
-def check_strategy(rho, M, Pi, gam):
-    """independent check that (Pi, gamma) is a valid quantum strategy; prints its guessing probability"""
+def check_strategy(rho, M, Pi, gam, verbose=True, tol=1e-7):
+    """independent check that (Pi, gamma) is a valid quantum strategy; returns its guessing probability,
+    or 0 if a constraint is violated by more than tol"""
     rho_SA = sum(gam); sigma = ptr_S(rho_SA)
     viol = [np.abs(ptr_A(rho_SA) - rho).max(), np.abs(sum(Pi) - np.eye(2 * DA)).max()]
     for x in range(4):
@@ -208,8 +259,11 @@ def check_strategy(rho, M, Pi, gam):
     mineig = min(min(np.linalg.eigvalsh((G + G.conj().T) / 2).min() for G in gam),
                  min(np.linalg.eigvalsh((P + P.conj().T) / 2).min() for P in Pi))
     p = np.real(sum(np.trace(Pi[x] @ gam[x]) for x in range(4)))
-    print(f'   check: guessing probability {p:.6f}, max equality violation {max(viol):.1e}, '
-          f'min eigenvalue {mineig:.1e}')
+    ok = max(viol) < tol and mineig > -tol
+    if verbose:
+        print(f'   check of the best strategy: guessing probability {p:.6f}, max equality violation '
+              f'{max(viol):.1e}, min eigenvalue {mineig:.1e}  {"OK" if ok else "NOT VALID"}')
+    return p if ok else 0.0
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()

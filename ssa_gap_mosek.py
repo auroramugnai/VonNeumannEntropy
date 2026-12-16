@@ -109,20 +109,26 @@ class Builder:
     def vec(self, k, X):
         """real vector (zero outside the block of X_k) representing the Hermitian matrix X as X_k"""
         B, idx = self.basis(k); v = np.zeros(self.nv)
-        for bi, i in zip(B, idx): v[i] = np.real(np.trace(bi.conj().T @ X))
+        with np.errstate(all='ignore'):
+            for bi, i in zip(B, idx): v[i] = np.real(np.trace(bi.conj().T @ X))
+        assert np.all(np.isfinite(v)), 'non-finite entry in Builder.vec'
         return v
 
     def add_eq(self, terms, target):
         """terms: list of (label k, linear map f); imposes sum_k f(X_k) = target (Hermitian matrix or real scalar)"""
         target = np.atleast_2d(np.asarray(target, complex))
         outB = herm_basis(target.shape[0]) if target.shape[0] > 1 else [np.array([[1.0]])]
-        for E in outB:
-            row = np.zeros(self.nv)
-            for k, f in terms:
-                B, idx = self.basis(k)
-                for bi, i in zip(B, idx):
-                    row[i] += np.real(np.trace(E.conj().T @ np.atleast_2d(f(bi))))
-            self.rows.append(row); self.rhs.append(np.real(np.trace(E.conj().T @ target)))
+        # np.errstate: numpy on macOS (Accelerate) can emit spurious warnings in matmul; finiteness is checked
+        with np.errstate(all='ignore'):
+            for E in outB:
+                row = np.zeros(self.nv)
+                for k, f in terms:
+                    B, idx = self.basis(k)
+                    for bi, i in zip(B, idx):
+                        row[i] += np.real(np.trace(E.conj().T @ np.atleast_2d(f(bi))))
+                rhs = np.real(np.trace(E.conj().T @ target))
+                assert np.all(np.isfinite(row)) and np.isfinite(rhs), 'non-finite entry in Builder.add_eq'
+                self.rows.append(row); self.rhs.append(rhs)
 
     def add_lmi(self, k, f=lambda X: X):
         """imposes f(X_k) >= 0, f linear"""
