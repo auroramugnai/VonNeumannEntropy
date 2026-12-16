@@ -102,6 +102,16 @@ class Builder:
     def basis(self, k):
         n, off = self.blocks[k]; return herm_basis(n), list(range(off, off + n * n))
 
+    def herm(self, k, v):
+        """the Hermitian matrix X_k for the real vector v"""
+        B, idx = self.basis(k); return sum(v[i] * bi for bi, i in zip(B, idx))
+
+    def vec(self, k, X):
+        """real vector (zero outside the block of X_k) representing the Hermitian matrix X as X_k"""
+        B, idx = self.basis(k); v = np.zeros(self.nv)
+        for bi, i in zip(B, idx): v[i] = np.real(np.trace(bi.conj().T @ X))
+        return v
+
     def add_eq(self, terms, target):
         """terms: list of (label k, linear map f); imposes sum_k f(X_k) = target (Hermitian matrix or real scalar)"""
         target = np.atleast_2d(np.asarray(target, complex))
@@ -128,8 +138,9 @@ class Builder:
         self.c = c
 
 
-def solve_fusion(b, value='primal'):
-    """solve the Builder problem with MOSEK Fusion; value = 'primal' or 'dual' objective"""
+def solve_fusion(b, value='primal', return_v=False):
+    """solve the Builder problem with MOSEK Fusion; value = 'primal' or 'dual' objective.
+    With return_v=True also returns the optimal real vector v (use Builder.herm to rebuild the matrices)."""
     with Model('ssa') as M:
         v = M.variable(b.nv, Domain.unbounded())
         for row, rhs in zip(b.rows, b.rhs):                                   # A v = b
@@ -153,7 +164,8 @@ def solve_fusion(b, value='primal'):
         if LOG:
             M.setLogHandler(sys.stdout)
         M.solve()
-        return M.primalObjValue() if value == 'primal' else M.dualObjValue()
+        val = M.primalObjValue() if value == 'primal' else M.dualObjValue()
+        return (val, np.array(v.level())) if return_v else val
 
 
 # ---------------------------------------------------------------- lower bounds (fixed EJM dilation)
@@ -169,6 +181,7 @@ def build_pQ(rho, theta, ppt=False):
         b.add_lmi(g)
         if ppt: b.add_lmi(g, ptB)
     b.objective([(G[x], (lambda P: (lambda X: np.trace(P @ X)))(Pi[x])) for x in range(4)])
+    b.hint = sum(b.vec(g, np.kron(rho, I2 / 2) / 4) for g in G)      # strictly feasible point (tests only)
     return b
 
 def pQ_fixed(rho, theta, ppt=False):
@@ -191,6 +204,8 @@ def build_pC(rho, eta, ppt=True):
             b.add_lmi(T[g][x])
             if ppt: b.add_lmi(T[g][x], ptB)                               # (a) PPT = SEP for 2x2
     b.objective([(T[g][g], lambda X: np.trace(PHI @ X)) for g in range(4)])
+    b.hint = (sum(b.vec(R[g], rho / 4) for g in range(4))                # strictly feasible point (tests only)
+              + sum(b.vec(T[g][x], np.kron(rho / 4, MT[x])) for g in range(4) for x in range(4)))
     return b
 
 def pC_upper(rho, eta, ppt=True):
